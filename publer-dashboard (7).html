@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mo-town</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@300;400&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d0d0f;--surface:#141417;--surface2:#1c1c21;
+  --border:#2a2a32;--accent:#c8f04d;--accent2:#7c6af7;
+  --text:#e8e8ee;--muted:#6b6b7a;
+}
+body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;font-size:13px;padding:14px;line-height:1.5}
+
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:7px}
+.dot{width:7px;height:7px;background:var(--accent);border-radius:50%;animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+h1{font-family:'Syne',sans-serif;font-size:12px;font-weight:800;letter-spacing:.07em;text-transform:uppercase}
+.refresh{background:none;border:1px solid var(--border);color:var(--muted);border-radius:6px;padding:3px 9px;font-size:11px;cursor:pointer;font-family:'DM Sans',sans-serif;transition:all .2s}
+.refresh:hover{color:var(--text);border-color:var(--accent)}
+
+/* Deux cartes centrées, largeur fixe */
+.grid{
+  display:flex;
+  flex-direction:row;
+  justify-content:center;
+  gap:12px;
+  flex-wrap:wrap;
+}
+
+/* Carte de largeur fixe — comme un post Instagram */
+.card{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:12px;
+  overflow:hidden;
+  width:180px;       /* largeur fixe compacte */
+  flex-shrink:0;
+}
+
+/* Image en portrait 4:5 */
+.thumb{
+  width:180px;
+  height:225px;      /* 4:5 = 180 * 1.25 */
+  overflow:hidden;
+  background:var(--surface2);
+  position:relative;
+}
+.thumb img,.thumb video{
+  width:100%;height:100%;
+  object-fit:cover;display:block;
+}
+
+/* Badges réseaux */
+.net-badges{position:absolute;bottom:6px;right:6px;display:flex;gap:3px;z-index:2}
+.nb{height:16px;padding:0 5px;border-radius:3px;display:flex;align-items:center;font-size:8px;font-weight:700;backdrop-filter:blur(4px)}
+.nb-facebook{background:rgba(24,119,242,.85);color:#fff}
+.nb-instagram{background:linear-gradient(45deg,rgba(240,148,51,.9),rgba(220,39,67,.9),rgba(188,24,136,.9));color:#fff}
+.nb-tiktok{background:rgba(0,0,0,.82);color:#fff;border:1px solid rgba(255,255,255,.15)}
+.nb-twitter,.nb-x{background:#000;color:#fff}
+.nb-linkedin{background:rgba(10,102,194,.85);color:#fff}
+
+/* Placeholder */
+.no-img{width:180px;height:225px;background:var(--surface2);display:flex;align-items:center;justify-content:center}
+.no-img svg{width:24px;height:24px;opacity:.15;color:var(--muted)}
+
+.body{padding:9px 10px 11px}
+.tag{display:inline-flex;align-items:center;gap:3px;font-family:'Syne',sans-serif;font-size:8px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:2px 7px;border-radius:4px;margin-bottom:5px}
+.t-s{background:rgba(200,240,77,.12);color:var(--accent)}
+.t-p{background:rgba(124,106,247,.15);color:var(--accent2)}
+.tag-dot{width:3px;height:3px;border-radius:50%;background:currentColor}
+.date{font-size:10px;color:var(--muted);margin-bottom:4px}
+.txt{font-size:11px;color:var(--text);font-weight:300;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+
+.ts{text-align:center;font-size:10px;color:var(--muted);margin-top:12px;font-style:italic}
+.loading{display:flex;flex-direction:column;align-items:center;gap:10px;padding:36px;color:var(--muted);width:100%}
+.spinner{width:22px;height:22px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><div class="dot"></div><h1>Mo-town</h1></div>
+  <button class="refresh" onclick="load()">↻</button>
+</header>
+
+<div class="grid" id="grid">
+  <div class="loading"><div class="spinner"></div><span>Chargement…</span></div>
+</div>
+<p class="ts" id="ts"></p>
+
+<script>
+const W = 'https://withered-morning-f43b.trepinsimon.workers.dev';
+
+function fmt(d) {
+  if (!d) return '—';
+  return new Date(d).toLocaleDateString('fr-FR', {weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+}
+
+function groupByTime(posts) {
+  const map = {};
+  for (const p of posts) {
+    const key = (p.scheduled_at||p.published_at||p.created_at||'').substring(0,16);
+    if (!map[key]) map[key] = [];
+    map[key].push(p);
+  }
+  return Object.values(map).map(g => g.sort((a,b)=>(getMedia(b)?1:0)-(getMedia(a)?1:0))[0]);
+}
+
+function getSiblings(post, all) {
+  if (!post) return [];
+  const key = (post.scheduled_at||post.published_at||post.created_at||'').substring(0,16);
+  return all.filter(p=>(p.scheduled_at||p.published_at||p.created_at||'').substring(0,16)===key);
+}
+
+function getMedia(p) { return p.media?.length ? p.media[0] : null; }
+
+function isVideo(m) {
+  const url = m?.url||m?.path||'';
+  const t   = m?.type||m?.media_type||'';
+  return t.includes('video') || /\.(mp4|mov|webm|avi)(\?|$)/i.test(url);
+}
+
+function getMediaInfo(p) {
+  const m = getMedia(p);
+  if (!m) return {type:'none'};
+  if (isVideo(m)) return {type:'video', src:m.url||m.path, thumb:m.thumbnail||''};
+  const src = m.thumbnail||m.url||m.path||p.picture||p.thumbnail;
+  return src ? {type:'image',src} : {type:'none'};
+}
+
+function netBadges(nets) {
+  const L = {facebook:'fb',instagram:'ig',tiktok:'tt',twitter:'X',x:'X',linkedin:'in'};
+  return nets.map(n=>`<div class="nb nb-${n.toLowerCase()}">${L[n.toLowerCase()]||n.substring(0,2).toUpperCase()}</div>`).join('');
+}
+
+function card(post, siblings, type) {
+  const sched  = type === 's';
+  const mi     = getMediaInfo(post);
+  const date   = sched ? post.scheduled_at : (post.published_at||post.created_at||null);
+  const txt    = (post.text||post.caption||'').trim();
+  const nets   = [...new Set(siblings.map(p=>p.network||p.provider||'').filter(Boolean))];
+  const badges = nets.length ? `<div class="net-badges">${netBadges(nets)}</div>` : '';
+
+  let mediaHtml;
+  if (mi.type === 'video') {
+    mediaHtml = `<div class="thumb" id="thumb-${type}"><video autoplay loop muted playsinline poster="${mi.thumb}"></video>${badges}</div>`;
+  } else if (mi.type === 'image') {
+    mediaHtml = `<div class="thumb" id="thumb-${type}"><img alt="" loading="lazy">${badges}</div>`;
+  } else {
+    mediaHtml = `<div class="no-img"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></div>`;
+  }
+
+  return { html:`<div class="card">
+    ${mediaHtml}
+    <div class="body">
+      <div class="tag ${sched?'t-s':'t-p'}"><span class="tag-dot"></span>${sched?'Prochain':'Dernier publié'}</div>
+      <div class="date">${fmt(date)}</div>
+      ${txt?`<div class="txt">${txt}</div>`:''}
+    </div>
+  </div>`, mi, type };
+}
+
+function injectSrc(type, mi) {
+  const thumb = document.getElementById('thumb-' + type);
+  if (!thumb) return;
+  const el = thumb.querySelector('img, video');
+  if (!el || !mi.src) return;
+  el.src = mi.src;
+}
+
+async function load() {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = `<div class="loading"><div class="spinner"></div><span>Chargement…</span></div>`;
+  try {
+    const [r1,r2] = await Promise.all([
+      fetch(`${W}?state=scheduled&per_page=50`),
+      fetch(`${W}?state=published&per_page=50`)
+    ]);
+    const d1 = r1.ok ? await r1.json() : {posts:[]};
+    const d2 = r2.ok ? await r2.json() : {posts:[]};
+
+    const schedGroups = groupByTime(d1.posts||[]).sort((a,b)=>new Date(a.scheduled_at)-new Date(b.scheduled_at));
+    const pubGroups   = groupByTime(d2.posts||[]).sort((a,b)=>new Date(b.published_at||b.created_at||0)-new Date(a.published_at||a.created_at||0));
+
+    const lastPost = pubGroups[0];
+    const nextPost = schedGroups[0];
+
+    const lastCard = lastPost ? card(lastPost, getSiblings(lastPost, d2.posts||[]), 'p') : null;
+    const nextCard = nextPost ? card(nextPost, getSiblings(nextPost, d1.posts||[]), 's') : null;
+
+    grid.innerHTML =
+      (lastCard ? lastCard.html : '<div style="color:var(--muted);font-style:italic;font-size:11px;padding:20px">Aucun post publié</div>') +
+      (nextCard ? nextCard.html : '<div style="color:var(--muted);font-style:italic;font-size:11px;padding:20px">Aucun post programmé</div>');
+
+    if (lastCard?.mi.type !== 'none') injectSrc('p', lastCard.mi);
+    if (nextCard?.mi.type !== 'none') injectSrc('s', nextCard.mi);
+
+    document.getElementById('ts').textContent = `Mis à jour : ${new Date().toLocaleTimeString('fr-FR')}`;
+  } catch(e) {
+    grid.innerHTML = `<div class="loading" style="color:#f87171">Erreur : ${e.message}</div>`;
+  }
+}
+
+load();
+setInterval(load, 60*1000);
+</script>
+</body>
+</html>
